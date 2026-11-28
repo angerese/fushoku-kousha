@@ -14,6 +14,17 @@
     // ブラウザ版では常に画面サイズに合わせて拡大縮小する
     Graphics._defaultStretchMode = function() { return true; };
 
+    // 縦持ちのときはゲーム画面を上に寄せ、下をボタン用に空ける
+    const _centerElement = Graphics._centerElement;
+    Graphics._centerElement = function(element) {
+        _centerElement.call(this, element);
+        if (window.innerHeight > window.innerWidth * 1.1) {
+            element.style.bottom = "auto";
+            element.style.top = "max(8px, env(safe-area-inset-top))";
+        }
+    };
+    window.addEventListener("resize", () => { if (Graphics._canvas) Graphics._updateAllElements(); });
+
     const isTouch = ("ontouchstart" in window) || navigator.maxTouchPoints > 0 ||
         (window.matchMedia && matchMedia("(pointer: coarse)").matches) || /[?&#]touch/.test(location.href);
     if (!isTouch) return;
