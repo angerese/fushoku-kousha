@@ -6,7 +6,9 @@
  * @help
  * タッチ操作の端末でだけ、画面に操作ボタンを表示します。
  *   左下: 十字キー（押している間その方向へ移動）
- *   右下: 「調べる/殴る」(決定) 「撃つ」 「走る」(押している間ダッシュ)
+ *   右下: 「決定/調べる/殴る」「撃つ」「走る」(押している間ダッシュ)「メニュー/戻る」
+ * 十字キー・決定・メニュー/戻る はタイトル・メニュー・セーブ画面でも使えるので、
+ * ボタンだけで最後まで遊べます。
  * 画面をタップして移動する通常のタッチ操作もそのまま使えます。
  * URLの末尾に ?touch を付けると、PCでもボタンを表示します。
  *
@@ -85,6 +87,7 @@
 #hz-ok{width:78px;height:78px;right:0;bottom:12px;background:rgba(60,140,80,.55)}
 #hz-shoot{width:68px;height:68px;right:88px;bottom:0;background:rgba(170,50,50,.55)}
 #hz-dash{width:58px;height:58px;right:12px;bottom:98px;background:rgba(60,80,150,.5);font-size:13px}
+#hz-menu{width:62px;height:62px;right:90px;bottom:96px;background:rgba(90,90,90,.6);font-size:11px;white-space:nowrap}
 #hz-full{position:fixed;z-index:21;top:max(8px,env(safe-area-inset-top));right:64px;padding:6px 10px;border-radius:8px;
  background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.4);color:#fff;font:bold 13px sans-serif}
 @media (max-height:480px) and (orientation:landscape){
@@ -177,9 +180,10 @@
             b.id = id; b.className = "b"; b.innerHTML = label;
             btns.appendChild(b); wire(b, key);
         };
-        mk("hz-ok", "調べる<br>殴る", "ok");
+        mk("hz-ok", "決定<br>調べる<br>殴る", "ok");
         mk("hz-shoot", "撃つ", "shoot");
         mk("hz-dash", "走る", "shift");
+        mk("hz-menu", "メニュー<br>戻る", "escape");
         document.body.appendChild(pad);
         document.body.appendChild(btns);
 
@@ -204,15 +208,22 @@
         full.addEventListener("mousedown", block);
         if (canFull) document.body.appendChild(full);
 
-        // show only while a map is on screen
+        let lastScene = null;
         const tick = () => {
             const s = SceneManager._scene;
-            const onMap = s && s.constructor === Scene_Map;
-            pad.style.display = onMap ? "" : "none";
-            btns.style.display = onMap ? "" : "none";
+            const onMap = !!(s && s.constructor === Scene_Map);
+            const ready = !!(s && s.constructor !== Scene_Boot);
+            // 十字キー・決定・メニュー/戻る はどの画面でも使える(タイトル・メニュー・セーブ画面も)
+            pad.style.display = ready ? "" : "none";
+            btns.style.display = ready ? "" : "none";
             const gun = onMap && window.$gameSwitches && $gameSwitches.value(4);
             document.getElementById("hz-shoot").style.display = gun ? "" : "none";
-            if (!onMap) { for (const k in held) if (held[k]) press(k, false); }
+            document.getElementById("hz-dash").style.display = onMap ? "" : "none";
+            if (s !== lastScene) {            // 画面が切り替わったら押しっぱなしを解除
+                lastScene = s;
+                for (const k in held) if (held[k]) press(k, false);
+                document.querySelectorAll(".on").forEach(el => el.classList.remove("on"));
+            }
             const isFull = document.fullscreenElement || document.webkitFullscreenElement;
             full.style.display = canFull && !isFull ? "" : "none";
             requestAnimationFrame(tick);
