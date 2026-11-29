@@ -5,5 +5,6 @@ var $plugins =
 {"name": "MoveKeyConfig", "status": true, "description": "WASD移動とキーコンフィグ機能を追加するプラグイン", "parameters": {}},
 {"name": "Horror_Darkness", "status": true, "description": "[腐蝕校舎] 暗闇と明かり", "parameters": {"flashlightSwitch": "2", "flashlightRate": "1.9"}},
 {"name": "Horror_Action", "status": true, "description": "[腐蝕校舎] リアルタイム戦闘", "parameters": {"ammoItem": "5", "gunSwitch": "4", "hudSwitch": "1"}},
+{"name": "Horror_Talk", "status": true, "description": "[腐蝕校舎] メニューの「話す」", "parameters": {"commandName": "話す", "actorId": "2", "commonEventId": "5", "mapVariable": "2"}},
 {"name": "Horror_Touch", "status": true, "description": "[腐蝕校舎] スマホ用ボタン", "parameters": {}}
 ];
