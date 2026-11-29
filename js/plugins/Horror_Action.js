@@ -368,7 +368,8 @@ var HorrorAction = HorrorAction || {};
             // HUD
             const a = leader();
             if (!a) return;
-            const x = 12, y = Graphics.height - 58;
+            const x = HorrorAction.touchMode ? Math.round(Graphics.width / 2 - 125) : 12;
+            const y = HorrorAction.touchMode ? 14 : Graphics.height - 58;
             b.fillRect(x - 6, y - 6, 262, 52, "rgba(0,0,0,0.55)");
             b.fontSize = 18;
             b.drawText(a.name(), x, y - 4, 64, 24, "left");

@@ -9,10 +9,54 @@
  *   右下: 「調べる/殴る」(決定) 「撃つ」 「走る」(押している間ダッシュ)
  * 画面をタップして移動する通常のタッチ操作もそのまま使えます。
  * URLの末尾に ?touch を付けると、PCでもボタンを表示します。
+ *
+ * 画面が横長のとき(スマホの横持ちなど)は、ゲーム画面の横幅を
+ * 画面の比率に合わせて広げ、画面いっぱいに表示します。
+ * 回転したときはマップ画面で自動的に切り替わります。
  */
 (() => {
     // ブラウザ版では常に画面サイズに合わせて拡大縮小する
     Graphics._defaultStretchMode = function() { return true; };
+
+    // ---------------------------------------------------------- 横長画面に合わせて解像度を広げる
+    const BASE_W = 816, MAX_W = 1600;
+    const viewW = () => document.documentElement.clientWidth || window.innerWidth;
+    const viewH = () => document.documentElement.clientHeight || window.innerHeight;
+    const wantedWidth = () => {
+        const h = Graphics.height || 624;
+        const w = Math.round(h * viewW() / Math.max(1, viewH()));
+        return Math.max(BASE_W, Math.min(MAX_W, w - (w % 2)));
+    };
+    Graphics._stretchWidth = function() { return viewW(); };
+    Graphics._stretchHeight = function() { return viewH(); };   // モバイルの0.9倍縮小をやめる
+
+    const _resizeScreen = Scene_Boot.prototype.resizeScreen;
+    Scene_Boot.prototype.resizeScreen = function() {
+        _resizeScreen.call(this);
+        const w = wantedWidth();
+        if (w !== Graphics.width) Graphics.resize(w, Graphics.height);
+    };
+
+    // 回転などで比率が変わったら、安全なタイミングで作り直す
+    let resizeTimer = 0;
+    const tryApplyResize = () => {
+        if (!Graphics._app) return;
+        const w = wantedWidth();
+        if (Math.abs(w - Graphics.width) < 8) return;
+        const sc = SceneManager._scene;
+        if (!sc || SceneManager.isSceneChanging()) return;
+        const onMap = sc.constructor === Scene_Map && sc.isStarted && sc.isStarted() &&
+            !$gameMap.isEventRunning() && !$gameMessage.isBusy() && !$gamePlayer.isTransferring();
+        const onTitle = sc.constructor === Scene_Title;
+        if (!onMap && !onTitle) return;
+        Graphics.resize(w, Graphics.height);
+        SceneManager.goto(sc.constructor);
+    };
+    window.addEventListener("resize", () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => { if (Graphics._canvas) Graphics._updateAllElements(); }, 50);
+    });
+    setInterval(tryApplyResize, 400);
 
     // 縦持ちのときはゲーム画面を上に寄せ、下をボタン用に空ける
     const _centerElement = Graphics._centerElement;
@@ -23,7 +67,6 @@
             element.style.top = "max(8px, env(safe-area-inset-top))";
         }
     };
-    window.addEventListener("resize", () => { if (Graphics._canvas) Graphics._updateAllElements(); });
 
     const isTouch = ("ontouchstart" in window) || navigator.maxTouchPoints > 0 ||
         (window.matchMedia && matchMedia("(pointer: coarse)").matches) || /[?&#]touch/.test(location.href);
@@ -42,6 +85,12 @@
 #hz-ok{width:78px;height:78px;right:0;bottom:12px;background:rgba(60,140,80,.55)}
 #hz-shoot{width:68px;height:68px;right:88px;bottom:0;background:rgba(170,50,50,.55)}
 #hz-dash{width:58px;height:58px;right:12px;bottom:98px;background:rgba(60,80,150,.5);font-size:13px}
+#hz-full{position:fixed;z-index:21;top:max(8px,env(safe-area-inset-top));right:64px;padding:6px 10px;border-radius:8px;
+ background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.4);color:#fff;font:bold 13px sans-serif}
+@media (max-height:480px) and (orientation:landscape){
+ #hz-pad{transform:scale(.8);transform-origin:left bottom;opacity:.8}
+ #hz-btns{transform:scale(.8);transform-origin:right bottom;opacity:.8}
+}
 `;
     const style = document.createElement("style");
     style.textContent = css;
@@ -134,6 +183,27 @@
         document.body.appendChild(pad);
         document.body.appendChild(btns);
 
+        // 全画面ボタン(アドレスバーを消す)。対応しているブラウザだけ
+        const root = document.documentElement;
+        const canFull = !!(root.requestFullscreen || root.webkitRequestFullscreen);
+        const full = document.createElement("div");
+        full.id = "hz-full"; full.textContent = "全画面";
+        const goFull = e => {
+            e.preventDefault(); e.stopPropagation();
+            const req = root.requestFullscreen || root.webkitRequestFullscreen;
+            try {
+                const p = req.call(root, { navigationUI: "hide" });
+                const lock = () => { try { screen.orientation && screen.orientation.lock && screen.orientation.lock("landscape").catch(() => {}); } catch (_) {} };
+                if (p && p.then) p.then(lock).catch(() => {}); else lock();
+            } catch (_) {}
+        };
+        full.addEventListener("touchend", goFull, { passive: false });
+        full.addEventListener("click", goFull);
+        full.addEventListener("touchstart", block, { passive: false });
+        full.addEventListener("pointerdown", block);
+        full.addEventListener("mousedown", block);
+        if (canFull) document.body.appendChild(full);
+
         // show only while a map is on screen
         const tick = () => {
             const s = SceneManager._scene;
@@ -143,6 +213,8 @@
             const gun = onMap && window.$gameSwitches && $gameSwitches.value(4);
             document.getElementById("hz-shoot").style.display = gun ? "" : "none";
             if (!onMap) { for (const k in held) if (held[k]) press(k, false); }
+            const isFull = document.fullscreenElement || document.webkitFullscreenElement;
+            full.style.display = canFull && !isFull ? "" : "none";
             requestAnimationFrame(tick);
         };
         tick();
