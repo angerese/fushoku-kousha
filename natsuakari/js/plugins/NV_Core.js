@@ -551,7 +551,15 @@
         if (!$gameSystem.isMenuEnabled()) return false;
         const mw = this._messageWindow;
         if (!$gameMessage.isBusy()) return !$gameMap.isEventRunning();
-        return !!(mw && mw.pause && !mw.isAnySubWindowActive() && !NV.hideUI);
+        return !!(mw && this.nvWaitingInput() && !NV.hideUI);
+    };
+    // 文章の送り待ち、または選択肢を選んでいる最中（＝プレイヤーの入力待ち）
+    Scene_Map.prototype.nvWaitingInput = function() {
+        const mw = this._messageWindow;
+        if (!mw || !$gameMessage.isBusy()) return false;
+        const cw = mw._choiceListWindow;
+        if (cw && cw.active && cw.isOpen()) return true;
+        return mw.pause && !mw.isAnySubWindowActive();
     };
     Scene_Map.prototype.callMenu = function() {
         SoundManager.playOk();
@@ -622,7 +630,7 @@
         }
     };
     Scene_Map.prototype.nvCanUseHud = function() {
-        return $gameMessage.isBusy() && this._messageWindow.pause && !this._messageWindow.isAnySubWindowActive();
+        return this.nvWaitingInput();
     };
     Scene_Map.prototype.nvHudAction = function(key) {
         switch (key) {
@@ -655,6 +663,7 @@
         const hidden = NV.hideUI;
         this._messageWindow.visible = !hidden;
         if (this._messageWindow._nameBoxWindow) this._messageWindow._nameBoxWindow.visible = !hidden;
+        if (this._messageWindow._choiceListWindow) this._messageWindow._choiceListWindow.visible = !hidden;
         if (this._nvHud) this._nvHud.visible = !hidden && $gameMessage.isBusy();
         // 好感度ポップアップ
         const q = $gameTemp._nvPopups;
