@@ -1245,12 +1245,12 @@
                 t.bitmap.drawText(`${got} / ${ENDINGS.length}`, 0, 64, W, 30, 'center');
                 const h = new Sprite(new Bitmap(W, 80));
                 h.bitmap.fontSize = 18; h.bitmap.textColor = '#ffd8b0';
-                h.bitmap.drawText('ヒント：三日目の夜の選択でルートが決まり、', 0, 0, W, 30, 'center');
-                h.bitmap.drawText('それまでの心の距離で結末が変わります', 0, 30, W, 30, 'center');
+                h.bitmap.drawText('ヒント：一日目の放課後の行き先でルートが決まり、', 0, 0, W, 30, 'center');
+                h.bitmap.drawText('そのあとの選択の積み重ねで結末が変わります', 0, 30, W, 30, 'center');
                 h.y = 200 + wh + 20;
                 this.addChild(h);
             } else {
-                t.bitmap.drawText(`${got} / ${ENDINGS.length}　　ヒント：三日目の夜の選択でルートが決まり、それまでの心の距離で結末が変わります`, 0, 64, W, 30, 'center');
+                t.bitmap.drawText(`${got} / ${ENDINGS.length}　　ヒント：一日目の放課後の行き先でルートが決まり、そのあとの選択の積み重ねで結末が変わります`, 0, 64, W, 30, 'center');
             }
             this.addChild(t);
             this._close = new Sprite(new Bitmap(160, 46));
