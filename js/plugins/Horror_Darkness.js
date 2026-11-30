@@ -20,6 +20,9 @@
  * 例) <dark:110>   … 半径110ピクセルだけ見える
  * 懐中電灯スイッチがONなら半径×倍率まで明るくなります。
  * 光は少しだけゆらぎます。
+ *
+ * イベントのメモ欄に <light:半径> と書くと、そのイベントの周りも
+ * 明るく見えます(セーブポイントの目印など)。画像のないページでは光りません。
  */
 (() => {
     const params = PluginManager.parameters("Horror_Darkness");
@@ -55,13 +58,25 @@
             const r = Math.max(24, Math.round(r0 + this._flicker));
             const x = Math.round($gamePlayer.screenX());
             const y = Math.round($gamePlayer.screenY() - 20);
-            const key = x + "," + y + "," + r;
+            const lights = this.eventLights();
+            const key = x + "," + y + "," + r + "|" + lights.map(l => l.join(",")).join(";");
             if (key === this._lastKey) return;
             this._lastKey = key;
-            this.redraw(x, y, r);
+            this.redraw(x, y, r, lights);
         }
 
-        redraw(x, y, r) {
+        eventLights() {
+            const list = [];
+            for (const e of $gameMap.events()) {
+                const m = e.event().meta;
+                if (!m || !m.light || e._erased || !e.page()) continue;
+                if (!e.characterName() && !e.tileId()) continue;
+                list.push([Math.round(e.screenX()), Math.round(e.screenY() - 24), Number(m.light) || 60]);
+            }
+            return list;
+        }
+
+        redraw(x, y, r, lights) {
             const ctx = this.bitmap.context;
             const w = this.bitmap.width;
             const h = this.bitmap.height;
@@ -79,6 +94,15 @@
             ctx.beginPath();
             ctx.arc(x, y, r, 0, Math.PI * 2);
             ctx.fill();
+            for (const [lx, ly, lr] of lights || []) {
+                const lg = ctx.createRadialGradient(lx, ly, 2, lx, ly, lr);
+                lg.addColorStop(0, "rgba(0,0,0,0.9)");
+                lg.addColorStop(1, "rgba(0,0,0,0)");
+                ctx.fillStyle = lg;
+                ctx.beginPath();
+                ctx.arc(lx, ly, lr, 0, Math.PI * 2);
+                ctx.fill();
+            }
             ctx.restore();
             this.bitmap._baseTexture.update();
         }
