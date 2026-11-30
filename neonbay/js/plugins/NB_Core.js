@@ -1512,47 +1512,68 @@ NB.setupTouch = function() {
       color:#fff;font:bold 16px sans-serif;display:flex;align-items:center;justify-content:center;text-shadow:0 0 4px #000}
     .nbbtn.on{background:rgba(255,90,200,.6)}`;
     document.head.appendChild(css);
-    const mk = (parent, label, key, l, t, size) => {
+    NB._btns = {};
+    const mk = (parent, label, key, l, t, size, id) => {
         const b = document.createElement("div");
         b.className = "nbbtn";
         b.textContent = label;
         Object.assign(b.style, { left: l + "px", top: t + "px", width: size + "px", height: size + "px" });
         const on = ev => { ev.preventDefault(); ev.stopPropagation(); Input._currentState[key] = true; b.classList.add("on"); };
-        const off = ev => { ev.preventDefault(); ev.stopPropagation(); Input._currentState[key] = false; b.classList.remove("on"); };
+        const off = ev => { ev.preventDefault(); ev.stopPropagation(); b.classList.remove("on"); setTimeout(() => { if (!b.classList.contains("on")) Input._currentState[key] = false; }, 60); };
         b.addEventListener("touchstart", on, { passive: false });
         b.addEventListener("touchend", off, { passive: false });
         b.addEventListener("touchcancel", off, { passive: false });
         parent.appendChild(b);
+        if (id) NB._btns[id] = b;
     };
     const left = document.createElement("div");
     left.className = "nbpad";
     Object.assign(left.style, { left: "10px", bottom: "10px", width: "170px", height: "170px" });
-    mk(left, "▲", "up", 58, 0, 56); mk(left, "▼", "down", 58, 114, 56);
-    mk(left, "◀", "left", 0, 57, 56); mk(left, "▶", "right", 116, 57, 56);
+    mk(left, "▲", "up", 58, 0, 56, "up"); mk(left, "▼", "down", 58, 114, 56, "down");
+    mk(left, "◀", "left", 0, 57, 56, "left"); mk(left, "▶", "right", 116, 57, 56, "right");
     const right = document.createElement("div");
     right.className = "nbpad";
     Object.assign(right.style, { right: "10px", bottom: "10px", width: "190px", height: "170px" });
-    mk(right, "攻撃", "shoot", 100, 70, 80); mk(right, "乗降\n話す", "ok", 10, 90, 70);
-    mk(right, "武器", "pagedown", 30, 10, 54); mk(right, "走る", "shift", 110, 0, 54);
+    mk(right, "攻撃", "shoot", 100, 70, 80, "shoot"); mk(right, "乗降\n話す", "ok", 10, 90, 70, "ok");
+    mk(right, "武器", "pagedown", 30, 10, 54, "weapon"); mk(right, "走る", "shift", 110, 0, 54, "dash");
     const top = document.createElement("div");
     top.className = "nbpad";
     Object.assign(top.style, { right: "10px", top: "160px", width: "60px", height: "60px" });
-    mk(top, "≡", "escape", 0, 0, 52);
+    mk(top, "≡", "escape", 0, 0, 52, "menu");
     document.body.appendChild(left);
     document.body.appendChild(right);
     document.body.appendChild(top);
     NB._touchEls = [left, right, top];
+    NB.updateTouchMode();
 };
-const _SM_update = Scene_Map.prototype.update;
-Scene_Map.prototype.update = function() {
-    _SM_update.call(this);
-    if (!NB._touchReady) NB.setupTouch();
-    if (NB._touchEls) for (const el of NB._touchEls) el.style.display = "block";
+// map: full controls / other screens (title, menu, save...): d-pad + 決定 + 戻る
+NB.updateTouchMode = function() {
+    if (!NB._btns) return;
+    const onMap = SceneManager._scene instanceof Scene_Map;
+    if (NB._touchMode === onMap) return;
+    NB._touchMode = onMap;
+    const B = NB._btns;
+    for (const id of ["shoot", "weapon", "dash"]) B[id].style.display = onMap ? "flex" : "none";
+    B.ok.textContent = onMap ? "乗降\n話す" : "決定";
+    B.menu.textContent = onMap ? "≡" : "戻る";
+    Object.assign(B.ok.style, onMap ? { left: "10px", top: "90px", width: "70px", height: "70px" } : { left: "100px", top: "70px", width: "80px", height: "80px" });
+    Object.assign(B.menu.style, onMap ? { width: "52px", height: "52px" } : { width: "60px", height: "60px" });
+    if (!onMap) {
+        // 戻るボタンを決定の左下に置く
+        B.menu.parentNode.removeChild(B.menu);
+        NB._touchEls[1].appendChild(B.menu);
+        Object.assign(B.menu.style, { left: "10px", top: "100px" });
+    } else {
+        B.menu.parentNode.removeChild(B.menu);
+        NB._touchEls[2].appendChild(B.menu);
+        Object.assign(B.menu.style, { left: "0px", top: "0px" });
+    }
 };
-const _SB_start = Scene_Base.prototype.start;
-Scene_Base.prototype.start = function() {
-    _SB_start.call(this);
-    if (NB._touchEls && !(this instanceof Scene_Map)) for (const el of NB._touchEls) el.style.display = "none";
+const _SB_update = Scene_Base.prototype.update;
+Scene_Base.prototype.update = function() {
+    _SB_update.call(this);
+    if (!NB._touchReady && !(this instanceof Scene_Boot)) NB.setupTouch();
+    NB.updateTouchMode();
 };
 // Hold-to-dash on touch "shift" works through Input; always dash allowed.
 
