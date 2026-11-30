@@ -12,7 +12,23 @@
     // ------------------------------------------------------------------
     // 定数
     // ------------------------------------------------------------------
-    const W = 1280, H = 720;
+    // 画面の向き：横 1280×720 / 縦 720×1280（端末の向きに合わせて自動で切り替え）
+    let W = 1280, H = 720;
+    const LAND = { w: 1280, h: 720 }, PORT = { w: 720, h: 1280 };
+    const isPortrait = () => W < H;
+    const wantPortrait = () => window.innerHeight > window.innerWidth * 1.05;
+    const MSG_H = 176;          // メッセージウィンドウの高さ
+    const BAR = () => isPortrait() ? { bw: 130, bh: 80, gap: 7, font: 26 } : { bw: 118, bh: 50, gap: 8, font: 21 };
+    function msgTop() {
+        return isPortrait() ? H - 16 - BAR().bh - 14 - MSG_H : H - 14 - MSG_H;
+    }
+    function applySize(portrait) {
+        const d = portrait ? PORT : LAND;
+        W = d.w; H = d.h;
+        Graphics.resize(W, H);
+        Graphics.boxWidth = W - 8;
+        Graphics.boxHeight = H - 8;
+    }
     const POS = { L: 330, C: 640, R: 950 };
     const CHAR_PICS = [10, 11, 12];
     const PIC_BG = 1, PIC_BG2 = 2, PIC_CG = 20;
@@ -31,10 +47,37 @@
     // スマホでも常に画面いっぱいに拡大
     Graphics._defaultStretchMode = function() { return true; };
 
+    const _resizeScreen = Scene_Boot.prototype.resizeScreen;
+    Scene_Boot.prototype.resizeScreen = function() {
+        _resizeScreen.call(this);
+        applySize(wantPortrait());
+    };
+    // 回転したら、今の画面を新しい向きで作り直す（物語の進行はそのまま）
+    const ROTATABLE = ['Scene_Map', 'Scene_Title', 'Scene_NVMenu', 'Scene_NVLog', 'Scene_NVEndings', 'Scene_Save', 'Scene_Load', 'Scene_Options', 'Scene_GameEnd'];
+    let rotateTimer = 0;
+    window.addEventListener('resize', () => { rotateTimer = 12; });
+    const _smUpdateMain = SceneManager.updateMain;
+    SceneManager.updateMain = function() {
+        _smUpdateMain.call(this);
+        if (rotateTimer > 0 && --rotateTimer === 0) rotateTimer = NV.checkRotate() ? 0 : 20;
+    };
+    const checkRotate = function() {
+        const want = wantPortrait();
+        if (want === isPortrait()) return true;
+        const sc = SceneManager._scene;
+        if (!sc || SceneManager.isSceneChanging() || !sc.isStarted() || !ROTATABLE.includes(sc.constructor.name)) return false;
+        applySize(want);
+        SceneManager.goto(sc.constructor);
+        return true;
+    };
+
     // ------------------------------------------------------------------
     // NV API
     // ------------------------------------------------------------------
     const NV = {
+        isPortrait,
+        msgTop,
+        checkRotate: () => checkRotate(),
         auto: false,
         skip: false,
         hideUI: false,
@@ -191,6 +234,28 @@
         _onChoice.call(this, n);
     };
 
+    // 縦画面：背景/CGは画面上部を覆うよう拡大し中央を切り出す。立ち絵は大きめに寄せて並べる
+    const _picUpdate = Sprite_Picture.prototype.update;
+    Sprite_Picture.prototype.update = function() {
+        _picUpdate.call(this);
+        if (!this.visible || !isPortrait()) return;
+        const p = this.picture();
+        if (!p) return;
+        const area = msgTop() + 40;
+        if (CHAR_PICS.includes(this._pictureId)) {
+            const k = 1.18 * p.scaleX() / 100;
+            const cx = 360 + (p.x() + 280 - 640) * 0.5;
+            this.x = Math.round(cx - 280 * k);
+            this.y = Math.round(p.y() * k + 30);
+            this.scale.set(k, k);
+        } else {
+            const s = area / 720;
+            this.x = Math.round((W - 1280 * s) / 2 + p.x() * s);
+            this.y = Math.round(p.y() * s);
+            this.scale.set(s * p.scaleX() / 100, s * p.scaleY() / 100);
+        }
+    };
+
     // 背景クロスフェードの確定（2番→1番へ）
     const _screenUpdate = Game_Screen.prototype.update;
     Game_Screen.prototype.update = function() {
@@ -236,16 +301,14 @@
     // ------------------------------------------------------------------
     // メッセージウィンドウ
     // ------------------------------------------------------------------
+    // ウィンドウレイヤーは (W-boxWidth)/2 = 4px ずれているので補正
     Scene_Message.prototype.messageWindowRect = function() {
-        const ww = Graphics.boxWidth - 80;
-        const wh = this.calcWindowHeight(4, false) + 8;
-        const wx = 40;
-        const wy = Graphics.boxHeight - wh - 14;
-        return new Rectangle(wx, wy, ww, wh);
+        const m = isPortrait() ? 16 : 40;
+        return new Rectangle(m - 4, msgTop() - 4, W - m * 2, MSG_H);
     };
     Window_Message.prototype.updatePlacement = function() {
         this._positionType = $gameMessage.positionType();
-        this.y = Graphics.boxHeight - this.height - 14;
+        this.y = msgTop() - 4;
     };
     Window_Message.prototype.newLineX = function() { return 14; };
 
@@ -254,7 +317,8 @@
         _startMessage.call(this);
         const name = NV.clean(this, $gameMessage.speakerName());
         const text = NV.clean(this, $gameMessage.allText()).replace(/\n/g, '');
-        NV.log(name, text);
+        const b = NV.sys().backlog, last = b[b.length - 1];
+        if (!last || last.t !== text || last.n !== name) NV.log(name, text);   // 回転で作り直した時は重複させない
         this._nvLen = text.length;
         this._nvAutoT = 0;
     };
@@ -331,7 +395,7 @@
         _choiceStart.call(this);
     };
     Window_ChoiceList.prototype.windowWidth = function() {
-        return Math.max(560, Math.min(this.maxChoiceWidth() + this.padding * 2, 900));
+        return Math.min(W - 40, Math.max(560, Math.min(this.maxChoiceWidth() + this.padding * 2, 900)));
     };
     Window_ChoiceList.prototype.windowX = function() {
         return (Graphics.boxWidth - this.windowWidth()) / 2;
@@ -340,7 +404,7 @@
         const top = this._messageWindow.y;
         return Math.max(40, top - this.windowHeight() - 58);
     };
-    Window_ChoiceList.prototype.itemHeight = function() { return 56; };
+    Window_ChoiceList.prototype.itemHeight = function() { return isPortrait() ? 72 : 56; };
     // 1回のタップで決定
     Window_ChoiceList.prototype.onTouchOk = function() {
         const hit = this.hitIndex();
@@ -352,11 +416,112 @@
     Window_ChoiceList.prototype.drawItem = function(index) {
         const rect = this.itemLineRect(index);
         const w = this.textSizeEx(this.commandName(index)).width;
-        this.drawTextEx(this.commandName(index), rect.x + (rect.width - w) / 2, rect.y + 6, rect.width);
+        this.drawTextEx(this.commandName(index), rect.x + (rect.width - w) / 2, rect.y + (this.itemHeight() - 44) / 2, rect.width);
     };
 
-    // 名前入力の上限
+    // ------------------------------------------------------------------
+    // 大きなボタン列（タッチ用）。帯全体でタップを受け、押した瞬間に光る
+    // ------------------------------------------------------------------
+    class Sprite_NVButtons extends Sprite {
+        constructor(defs, x, y, totalW, h, font) {
+            super(new Bitmap(totalW + 4, h + 4));
+            this._defs = defs; this._h = h; this._font = font || 22;
+            this._gap = 10;
+            this._bw = (totalW - this._gap * (defs.length - 1)) / defs.length;
+            this._totalW = totalW;
+            this.x = x; this.y = y;
+            this._flash = -1; this._t = 0;
+            this.redraw();
+        }
+        redraw() {
+            const b = this.bitmap;
+            b.clear();
+            b.fontSize = this._font;
+            this._defs.forEach((d, i) => {
+                const x = i * (this._bw + this._gap);
+                const lit = this._flash === i;
+                const main = d.main;
+                const fill = lit ? 'rgba(255,230,200,0.98)' : main ? 'rgba(255,160,80,0.95)' : 'rgba(18,22,48,0.85)';
+                roundRect(b, x + 1, 1, this._bw - 2, this._h, 16, fill, 'rgba(255,230,200,0.8)');
+                b.textColor = lit || main ? '#2a1400' : '#fff3e6';
+                b.outlineWidth = lit || main ? 0 : 3;
+                b.drawText(typeof d.label === 'function' ? d.label() : d.label, x, 2, this._bw, this._h, 'center');
+            });
+            b.outlineWidth = 3;
+        }
+        update() {
+            super.update();
+            if (this._t > 0 && --this._t === 0) { this._flash = -1; this.redraw(); }
+        }
+        hit(tx, ty) {
+            const lx = tx - this.x, ly = ty - this.y;
+            if (ly < -10 || ly > this._h + 10 || lx < -10 || lx > this._totalW + 10) return null;
+            const i = Math.max(0, Math.min(this._defs.length - 1, Math.floor((lx + this._gap / 2) / (this._bw + this._gap))));
+            this._flash = i; this._t = 8; this.redraw();
+            return this._defs[i];
+        }
+    }
+    window.Sprite_NVButtons = Sprite_NVButtons;
+
+    // ------------------------------------------------------------------
+    // 名前入力：顔グラなし・大きなマス・「1文字消す／もとに戻す／かな⇔カナ／決定」ボタン
+    // ------------------------------------------------------------------
     Window_NameEdit.prototype.faceWidth = function() { return 0; };
+    Window_NameEdit.prototype.itemRect = function(index) {
+        const w = this.charWidth();
+        return new Rectangle(this.left() + index * w, Math.floor((this.innerHeight - this.lineHeight()) / 2), w, this.lineHeight());
+    };
+    Window_NameEdit.prototype.charWidth = function() { return this.textWidth('\uff21') + 6; };
+    Window_NameInput.prototype.itemHeight = function() { return isPortrait() ? 60 : 44; };
+    // 1回のタップで文字を入力
+    Window_NameInput.prototype.onTouchOk = function() {
+        const hit = this.hitIndex();
+        if (hit >= 0) { this.select(hit); this.processOk(); }
+    };
+    const NAME_LAYOUT = () => isPortrait()
+        ? { ew: 696, eh: 110, ey: 150, iy: 272, by: 870, bh: 92, font: 26, ty: 70 }
+        : { ew: 760, eh: 96, ey: 76, iy: 180, by: 618, bh: 66, font: 22, ty: 20 };
+    Scene_Name.prototype.editWindowRect = function() {
+        const L = NAME_LAYOUT();
+        return new Rectangle((W - L.ew) / 2 - 4, L.ey - 4, L.ew, L.eh);
+    };
+    Scene_Name.prototype.inputWindowRect = function() {
+        const L = NAME_LAYOUT();
+        return new Rectangle((W - L.ew) / 2 - 4, L.iy - 4, L.ew, 9 * Window_NameInput.prototype.itemHeight() + 24);
+    };
+    const _nameCreate = Scene_Name.prototype.create;
+    Scene_Name.prototype.create = function() {
+        _nameCreate.call(this);
+        const L = NAME_LAYOUT();
+        const t = new Sprite(new Bitmap(W, 50));
+        t.bitmap.fontSize = isPortrait() ? 30 : 26;
+        t.bitmap.drawText('主人公の名前を決めてください', 0, 0, W, 50, 'center');
+        t.y = L.ty;
+        this.addChild(t);
+        const iw = this._inputWindow, ew = this._editWindow;
+        this._nvBtns = new Sprite_NVButtons([
+            { key: 'back', label: '1文字消す' },
+            { key: 'reset', label: 'もとに戻す' },
+            { key: 'page', label: () => (iw._page === 0 ? 'カタカナ' : iw._page === 1 ? '英数字' : 'ひらがな') },
+            { key: 'ok', label: '決定', main: true },
+        ], (W - L.ew) / 2, L.by, L.ew, L.bh, L.font);
+        this.addChild(this._nvBtns);
+    };
+    const _nameUpdate = Scene_Name.prototype.update;
+    Scene_Name.prototype.update = function() {
+        if (this._nvBtns && TouchInput.isTriggered() && this._inputWindow.active) {
+            const d = this._nvBtns.hit(TouchInput.x, TouchInput.y);
+            if (d) {
+                TouchInput.clear();
+                const iw = this._inputWindow, ew = this._editWindow;
+                if (d.key === 'back') { if (ew.back()) SoundManager.playCancel(); else SoundManager.playBuzzer(); }
+                if (d.key === 'reset') { ew.restoreDefault(); SoundManager.playOk(); }
+                if (d.key === 'page') { SoundManager.playCursor(); iw.cursorPagedown(); this._nvBtns.redraw(); }
+                if (d.key === 'ok') iw.onNameOk();
+            }
+        }
+        _nameUpdate.call(this);
+    };
 
     // ------------------------------------------------------------------
     // マップ画面：HUD・カード・好感度ポップアップ・メニュー
@@ -386,6 +551,18 @@
         this.addChildAt(this._nvCard, this.children.indexOf(this._windowLayer));
         this._nvPopLayer = new Sprite();
         this.addChild(this._nvPopLayer);
+        if (isPortrait()) {
+            const base = new Sprite(new Bitmap(W, H - msgTop() + 40));
+            const ctx = base.bitmap.context;
+            const g = ctx.createLinearGradient(0, 0, 0, 60);
+            g.addColorStop(0, 'rgba(6,8,24,0)');
+            g.addColorStop(1, 'rgba(6,8,24,1)');
+            ctx.fillStyle = g; ctx.fillRect(0, 0, W, 60);
+            ctx.fillStyle = 'rgba(6,8,24,1)'; ctx.fillRect(0, 60, W, H);
+            base.bitmap._baseTexture.update();
+            base.y = msgTop() - 40;
+            this.addChildAt(base, this.children.indexOf(this._nvCard));
+        }
         this._nvHud = new Sprite_NVHud();
         this.addChild(this._nvHud);
     };
@@ -495,40 +672,53 @@
         constructor() {
             super();
             this._keys = [['log', 'ログ'], ['auto', 'オート'], ['skip', 'スキップ'], ['hide', '隠す'], ['menu', 'メニュー']];
-            this._bw = 118; this._bh = 50; this._gap = 8;
-            const total = this._keys.length * (this._bw + this._gap);
-            this.bitmap = new Bitmap(total, this._bh + 4);
-            this.x = W - total - 32;
-            this.y = H - 14 - 176 - this._bh - 10;
+            const L = BAR();
+            this._bw = L.bw; this._bh = L.bh; this._gap = L.gap; this._font = L.font;
+            const total = this._keys.length * this._bw + (this._keys.length - 1) * this._gap;
+            this._total = total;
+            this.bitmap = new Bitmap(total + 4, this._bh + 4);
+            if (isPortrait()) {
+                this.x = Math.round((W - total) / 2);
+                this.y = H - 16 - this._bh;
+            } else {
+                this.x = W - total - 40;
+                this.y = msgTop() - this._bh - 10;
+            }
             this._state = '';
+            this._flash = -1;
+            this._flashT = 0;
         }
         update() {
             super.update();
-            const st = `${NV.auto}${NV.skip}`;
+            if (this._flashT > 0 && --this._flashT === 0) { this._flash = -1; this._state = ''; }
+            const st = `${NV.auto}${NV.skip}${this._flash}`;
             if (st !== this._state) { this._state = st; this.redraw(); }
         }
+        press(i) { this._flash = i; this._flashT = 8; }
         redraw() {
             const b = this.bitmap;
             b.clear();
-            b.fontSize = 21;
+            b.fontSize = this._font;
             this._keys.forEach(([k, label], i) => {
                 const x = i * (this._bw + this._gap);
                 const on = (k === 'auto' && NV.auto) || (k === 'skip' && NV.skip);
-                roundRect(b, x + 1, 1, this._bw - 2, this._bh, 12, on ? 'rgba(255,170,90,0.92)' : 'rgba(18,22,48,0.72)', 'rgba(255,230,200,0.7)');
-                b.textColor = on ? '#2a1400' : '#fff3e6';
-                b.outlineWidth = on ? 0 : 3;
+                const pressed = this._flash === i;
+                const fill = pressed ? 'rgba(255,230,200,0.95)' : on ? 'rgba(255,170,90,0.95)' : 'rgba(18,22,48,0.78)';
+                roundRect(b, x + 1, 1, this._bw - 2, this._bh, isPortrait() ? 18 : 12, fill, 'rgba(255,230,200,0.75)');
+                b.textColor = on || pressed ? '#2a1400' : '#fff3e6';
+                b.outlineWidth = on || pressed ? 0 : 3;
                 b.drawText(label, x, 2, this._bw, this._bh, 'center');
             });
             b.outlineWidth = 3;
         }
+        // ボタン列の帯全体でタップを受け止める（すき間を押しても文字送りにならない）
         hit(tx, ty) {
             const lx = tx - this.x, ly = ty - this.y;
-            if (ly < -6 || ly > this._bh + 6) return null;
-            for (let i = 0; i < this._keys.length; i++) {
-                const x = i * (this._bw + this._gap);
-                if (lx >= x - 3 && lx <= x + this._bw + 3) return this._keys[i][0];
-            }
-            return null;
+            const pad = isPortrait() ? 12 : 8;
+            if (ly < -pad || ly > this._bh + pad || lx < -pad || lx > this._total + pad) return null;
+            const i = Math.max(0, Math.min(this._keys.length - 1, Math.floor((lx + this._gap / 2) / (this._bw + this._gap))));
+            this.press(i);
+            return this._keys[i][0];
         }
     }
 
@@ -598,7 +788,7 @@
             b.outlineWidth = 0;
             b.drawText(`${NAME[name]}  好感度UP`, 58, 6, 176, 44, 'left');
             this.x = W - 280;
-            this.y = 90 + idx * 60;
+            this.y = (isPortrait() ? 40 : 90) + idx * 60;
             this._t = 0;
             this.opacity = 0;
         }
@@ -729,13 +919,13 @@
             this.addCommand('ゲームに戻る', 'cancel', true);
         }
         itemTextAlign() { return 'center'; }
-        itemHeight() { return 52; }
+        itemHeight() { return isPortrait() ? 76 : 52; }
     }
 
     class Scene_NVMenu extends Scene_MenuBase {
         create() {
             super.create();
-            const ww = 360, wh = 6 * 52 + 24;
+            const ww = isPortrait() ? 460 : 360, wh = 6 * (isPortrait() ? 76 : 52) + 24;
             this._win = new Window_NVMenu(new Rectangle((W - ww) / 2, (H - wh) / 2, ww, wh));
             this._win.setHandler('save', () => SceneManager.push(Scene_Save));
             this._win.setHandler('load', () => SceneManager.push(Scene_Load));
@@ -833,7 +1023,7 @@
         lineHeight() { return 34; }
         visibleLines() { return Math.floor(this.innerHeight / this.lineHeight()); }
         build() {
-            const maxW = this.innerWidth - 200;
+            const maxW = this.innerWidth - (isPortrait() ? 40 : 200);
             this.contents.fontSize = 22;
             for (const e of NV.sys().backlog) {
                 let text = e.t;
@@ -844,7 +1034,8 @@
                     cur += ch;
                 }
                 if (cur) chunks.push(cur);
-                chunks.forEach((c, i) => this._lines.push({ n: i === 0 ? e.n : '', t: c, choice: e.t.startsWith('▶') }));
+                if (isPortrait() && e.n) this._lines.push({ n: '', t: e.n, nameLine: true });
+                chunks.forEach((c, i) => this._lines.push({ n: !isPortrait() && i === 0 ? e.n : '', t: c, choice: e.t.startsWith('▶') }));
                 this._lines.push({ n: '', t: '' });
             }
         }
@@ -861,8 +1052,9 @@
                     this.changeTextColor('#ffcf9a');
                     this.drawText(L.n, 0, y, 170, 'right');
                 }
-                this.changeTextColor(L.choice ? '#9fd0ff' : '#ffffff');
-                this.drawText(L.t, 190, y, this.innerWidth - 190);
+                const tx = isPortrait() ? 10 : 190;
+                this.changeTextColor(L.nameLine ? '#ffcf9a' : L.choice ? '#9fd0ff' : '#ffffff');
+                this.drawText(L.t, tx, y, this.innerWidth - tx);
             }
             // スクロールバー
             const total = Math.max(1, this._lines.length);
@@ -896,13 +1088,14 @@
     class Scene_NVLog extends Scene_MenuBase {
         create() {
             super.create();
-            this._log = new Window_NVLog(new Rectangle(60, 70, W - 120, H - 110));
+            const m = isPortrait() ? 12 : 60;
+            this._log = new Window_NVLog(new Rectangle(m, 80, W - m * 2, H - (isPortrait() ? 110 : 110)));
             this.addWindow(this._log);
             this._close = new Sprite(new Bitmap(160, 46));
             roundRect(this._close.bitmap, 2, 2, 156, 42, 14, 'rgba(18,22,48,0.85)', 'rgba(255,230,200,0.7)');
             this._close.bitmap.fontSize = 20;
             this._close.bitmap.drawText('閉じる', 0, 2, 160, 42, 'center');
-            this._close.x = W - 220; this._close.y = 14;
+            this._close.x = W - 180; this._close.y = 16;
             this.addChild(this._close);
             this._title = new Sprite(new Bitmap(400, 46));
             this._title.bitmap.fontSize = 26;
@@ -927,9 +1120,22 @@
     // タイトル画面
     // ------------------------------------------------------------------
     Scene_Title.prototype.commandWindowRect = function() {
+        if (isPortrait()) {
+            const ww = 420, wh = 4 * 68 + 24;
+            return new Rectangle((W - ww) / 2 - 4, H - wh - 90, ww, wh);
+        }
         const ww = 300;
         const wh = this.calcWindowHeight(4, true);
         return new Rectangle(96, 420, ww, wh);
+    };
+    Window_TitleCommand.prototype.itemHeight = function() {
+        return isPortrait() ? 68 : Window_Command.prototype.itemHeight.call(this);
+    };
+    Window_TitleCommand.prototype.itemTextAlign = function() { return 'center'; };
+    const _titleBg = Scene_Title.prototype.createBackground;
+    Scene_Title.prototype.createBackground = function() {
+        _titleBg.call(this);
+        if (isPortrait()) this._backSprite1.bitmap = ImageManager.loadTitle1($dataSystem.title1Name + '_p');
     };
     const _makeTitleCmds = Window_TitleCommand.prototype.makeCommandList;
     Window_TitleCommand.prototype.makeCommandList = function() {
@@ -956,7 +1162,7 @@
             sp.bitmap.fontSize = 20;
             sp.bitmap.textColor = '#ffd8b0';
             sp.bitmap.drawText(`エンディング ${n} / ${ENDINGS.length}`, 0, 0, 300, 34, 'left');
-            sp.x = 100; sp.y = 384;
+            if (isPortrait()) { sp.x = (W - 200) / 2; sp.y = H - (4 * 68 + 24) - 90 - 40; } else { sp.x = 100; sp.y = 384; }
             this.addChild(sp);
         }
     };
@@ -967,6 +1173,17 @@
         itemHeight() { return 74; }
         drawItem(i) {
             const r = this.itemLineRect(i);
+            if (isPortrait()) {
+                const e = ENDINGS[i];
+                const got = (ConfigManager.nvEndings || []).includes(e.key);
+                this.contents.fontSize = 18;
+                this.changeTextColor(COLOR[e.who]);
+                this.drawText(`${NAME[e.who]}編　${e.good ? 'GOOD' : 'NORMAL'}`, r.x, r.y - 4, r.width);
+                this.resetTextColor();
+                this.contents.fontSize = 24;
+                this.drawText(got ? `「${e.title}」` : '？？？？？？', r.x + 10, r.y + 24, r.width - 10);
+                return;
+            }
             const e = ENDINGS[i];
             const got = (ConfigManager.nvEndings || []).includes(e.key);
             this.contents.fontSize = 22;
@@ -982,10 +1199,11 @@
     class Scene_NVEndings extends Scene_MenuBase {
         create() {
             super.create();
-            const ww = 760, wh = 6 * 74 + 24;
-            this._w = new Window_NVEndings(new Rectangle((W - ww) / 2, 120, ww, wh));
+            const ww = Math.min(760, W - 24), wh = 6 * 74 + 24;
+            this._w = new Window_NVEndings(new Rectangle((W - ww) / 2, isPortrait() ? 200 : 120, ww, wh));
             this._w.setHandler('cancel', () => this.popScene());
             this._w.setHandler('ok', () => this._w.activate());
+            this._w.refresh();
             this._w.activate();
             this._w.select(0);
             this.addWindow(this._w);
@@ -995,13 +1213,24 @@
             t.bitmap.fontSize = 18;
             t.bitmap.textColor = '#ffd8b0';
             const got = (ConfigManager.nvEndings || []).length;
-            t.bitmap.drawText(`${got} / ${ENDINGS.length}　　ヒント：三日目の夜の選択でルートが決まり、それまでの心の距離で結末が変わります`, 0, 64, W, 30, 'center');
+            if (isPortrait()) {
+                t.bitmap.drawText(`${got} / ${ENDINGS.length}`, 0, 64, W, 30, 'center');
+                const h = new Sprite(new Bitmap(W, 80));
+                h.bitmap.fontSize = 18; h.bitmap.textColor = '#ffd8b0';
+                h.bitmap.drawText('ヒント：三日目の夜の選択でルートが決まり、', 0, 0, W, 30, 'center');
+                h.bitmap.drawText('それまでの心の距離で結末が変わります', 0, 30, W, 30, 'center');
+                h.y = 200 + wh + 20;
+                this.addChild(h);
+            } else {
+                t.bitmap.drawText(`${got} / ${ENDINGS.length}　　ヒント：三日目の夜の選択でルートが決まり、それまでの心の距離で結末が変わります`, 0, 64, W, 30, 'center');
+            }
             this.addChild(t);
             this._close = new Sprite(new Bitmap(160, 46));
             roundRect(this._close.bitmap, 2, 2, 156, 42, 14, 'rgba(18,22,48,0.85)', 'rgba(255,230,200,0.7)');
             this._close.bitmap.fontSize = 20;
             this._close.bitmap.drawText('もどる', 0, 2, 160, 42, 'center');
-            this._close.x = W - 220; this._close.y = 20;
+            this._close.x = isPortrait() ? (W - 160) / 2 : W - 220;
+            this._close.y = isPortrait() ? H - 120 : 20;
             this.addChild(this._close);
         }
         createButtons() {}
@@ -1023,17 +1252,20 @@
         const _c = Cls.prototype.create;
         Cls.prototype.create = function() {
             _c.call(this);
-            this._nvBack = new Sprite(new Bitmap(160, 46));
-            roundRect(this._nvBack.bitmap, 2, 2, 156, 42, 14, 'rgba(18,22,48,0.85)', 'rgba(255,230,200,0.7)');
-            this._nvBack.bitmap.fontSize = 20;
-            this._nvBack.bitmap.drawText('もどる', 0, 2, 160, 42, 'center');
-            this._nvBack.x = W - 200; this._nvBack.y = H - 64;
+            const bw = isPortrait() ? 260 : 160, bh = isPortrait() ? 72 : 46;
+            this._nvBack = new Sprite(new Bitmap(bw, bh));
+            roundRect(this._nvBack.bitmap, 2, 2, bw - 4, bh - 4, 14, 'rgba(18,22,48,0.85)', 'rgba(255,230,200,0.7)');
+            this._nvBack.bitmap.fontSize = isPortrait() ? 26 : 20;
+            this._nvBack.bitmap.drawText('もどる', 0, 2, bw, bh - 4, 'center');
+            this._nvBack.x = isPortrait() ? (W - bw) / 2 : W - 200;
+            this._nvBack.y = isPortrait() ? H - bh - 24 : H - 64;
+            this._nvBackW = bw; this._nvBackH = bh;
             this.addChild(this._nvBack);
         };
         const _u = Cls.prototype.update;
         Cls.prototype.update = function() {
             const t = TouchInput;
-            if (this._nvBack && t.isTriggered() && t.x >= this._nvBack.x && t.x <= this._nvBack.x + 160 && t.y >= this._nvBack.y && t.y <= this._nvBack.y + 46) {
+            if (this._nvBack && t.isTriggered() && t.x >= this._nvBack.x && t.x <= this._nvBack.x + this._nvBackW && t.y >= this._nvBack.y && t.y <= this._nvBack.y + this._nvBackH) {
                 TouchInput.clear();
                 SoundManager.playCancel();
                 this.popScene();
