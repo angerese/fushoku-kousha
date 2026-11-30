@@ -227,6 +227,18 @@
     };
     window.NV = NV;
 
+    // 幼なじみの呼び名：名前の最初の1文字＋「ーくん」（初期名「湊」は読みから「みーくん」）
+    NV.nickname = function() {
+        const name = ($gameActors && $gameActors.actor(1)) ? $gameActors.actor(1).name() : '';
+        const READING = { '湊': 'み' };
+        const first = READING[name] || Array.from(name)[0] || 'み';
+        return first + 'ーくん';
+    };
+    const _convertEscape = Window_Base.prototype.convertEscapeCharacters;
+    Window_Base.prototype.convertEscapeCharacters = function(text) {
+        return _convertEscape.call(this, text).replace(/\x1bMK/g, () => NV.nickname());
+    };
+
     // バックログに選んだ選択肢も記録
     const _onChoice = Game_Message.prototype.onChoice;
     Game_Message.prototype.onChoice = function(n) {
@@ -328,9 +340,16 @@
     const _processCharacter = Window_Message.prototype.processCharacter;
     Window_Message.prototype.processCharacter = function(textState) {
         const c = textState.text[textState.index];
-        if (c && c.charCodeAt(0) >= 0x20 && textState.drawing) {
-            const w = this.textWidth(textState.buffer + c);
-            if (textState.x + w > this.contents.width - 14 && !KINSOKU.includes(c)) {
+        if (c && c.charCodeAt(0) >= 0x20 && textState.drawing && !KINSOKU.includes(c)) {
+            // この文字と、直後に続く句読点・閉じかっこをまとめて収まるか確認（行末からはみ出さない）
+            let run = c;
+            for (let k = textState.index + 1; k < textState.text.length; k++) {
+                const n = textState.text[k];
+                if (!KINSOKU.includes(n)) break;
+                run += n;
+            }
+            const w = this.textWidth(textState.buffer + run);
+            if (textState.x + w > this.contents.width - 8 && (textState.buffer.length > 0 || textState.x > textState.startX)) {
                 this.flushTextState(textState);
                 this.processNewLine(textState);
             }
