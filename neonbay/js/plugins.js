@@ -3,5 +3,6 @@
 var $plugins =
 [
 {"name":"NB_Data","status":true,"description":"ネオンベイ・ハッスル 座標データ（自動生成）","parameters":{}},
-{"name":"NB_Core","status":true,"description":"ネオンベイ・ハッスル コアシステム","parameters":{}}
+{"name":"NB_Core","status":true,"description":"ネオンベイ・ハッスル コアシステム","parameters":{}},
+{"name":"NB_Talk","status":true,"description":"ネオンベイ・ハッスル 通行人との会話","parameters":{}}
 ];
